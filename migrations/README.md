@@ -1,4 +1,4 @@
-# Migrations — DRAFTS, NOT APPLIED
+# Migrations (06–09 applied live; see each file)
 
 Written from the live-database audit. Nothing here has been run. Apply one at a
 time, in order, and check the dashboard after each.
