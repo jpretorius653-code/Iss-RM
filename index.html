@@ -592,6 +592,7 @@ input[readonly]{border-color:var(--line);color:var(--muted)}
         <div><div class="f-lbl">Transporter</div><input id="fTransporter" list="fHaulierOpts" placeholder="ABC Transport"/>
           <datalist id="fHaulierOpts"></datalist></div>
         <div><div class="f-lbl">Driver</div><input id="fDriver" placeholder="J Dlamini"/></div>
+        <div><div class="f-lbl">Driver ID Nr</div><input id="fIdNr" placeholder="13-digit ID or passport" autocomplete="off"/></div>
         <div><div class="f-lbl">Trailer 1</div><input id="fTrl1" placeholder="TRL 456 GP" autocapitalize="characters"/></div>
         <div><div class="f-lbl">Trailer 2</div><input id="fTrl2" placeholder="TRL 789 GP" autocapitalize="characters"/></div>
         <div><div class="f-lbl">Tare (kg)</div><input id="fTare" inputmode="numeric" placeholder="14300"/></div>
@@ -619,7 +620,7 @@ input[readonly]{border-color:var(--line);color:var(--muted)}
 
     <div class="eyebrow">Fleet</div>
     <div class="filter-row">
-      <input id="fSearch" style="flex:2;min-width:160px" placeholder="Search reg, driver, transporter…" oninput="fleetRender()"/>
+      <input id="fSearch" style="flex:2;min-width:160px" placeholder="Search reg, driver, ID nr, transporter…" oninput="fleetRender()"/>
       <select id="fView" style="flex:1;min-width:140px" onchange="fleetRender()">
         <option value="haulier">By transporter</option>
         <option value="flat">All trucks</option>
@@ -865,6 +866,16 @@ function fleetSiteLabel(){
 }
 function fNorm(v){ return String(v==null?"":v).trim().toUpperCase().replace(/\s+/g," "); }
 function fClean(v){ return String(v==null?"":v).trim(); }
+/* The driver's ID / passport number (fleet.id_nr, migration 10). Spaces out; a 13-digit SA ID that
+   Excel stored as a number lost its leading zero (12 digits) or came back in E-notation - put right.
+   Same rule as the weighbridge app (10.2.4+), so both ends agree on the value. */
+function fIdNr(v){
+  let t=String(v==null?"":v).trim().replace(/\s+/g,"");
+  if(/^\d+(\.\d+)?e\+?\d+$/i.test(t)){ const n=Number(t); if(isFinite(n)&&n<1e15) t=String(Math.round(n)); }
+  if(/^\d+\.0+$/.test(t)) t=t.replace(/\.0+$/,"");
+  if(/^\d{12}$/.test(t)) t="0"+t;
+  return t.toUpperCase();
+}
 
 async function loadFleet(){
   const site=fleetSite();
@@ -937,7 +948,7 @@ function fleetToggle(i){
 }
 function fleetRender(){
   const q=($("fSearch").value||"").toLowerCase();
-  const list=FLEET.filter(f=>!q||[f.reg,f.trailer1,f.trailer2,f.driver,f.transporter]
+  const list=FLEET.filter(f=>!q||[f.reg,f.trailer1,f.trailer2,f.driver,f.id_nr,f.transporter]
                     .join(" ").toLowerCase().includes(q));
   // keep the transporter suggestions current
   const hs=[...new Set(FLEET.map(f=>fClean(f.transporter)).filter(Boolean))].sort();
@@ -975,26 +986,27 @@ function fleetTableHTML(list,inner){
     <td>${esc(f.trailer2||"—")}</td>
     ${inner?"":`<td>${esc(f.transporter||"—")}</td>`}
     <td>${esc(f.driver||"—")}</td>
+    <td style="font-family:monospace;white-space:nowrap">${esc(f.id_nr||"—")}</td>
     <td>${f.tare?Number(f.tare).toLocaleString():"—"}</td>
     <td style="text-align:right;white-space:nowrap">
       <button class="fbtn sm" onclick="fleetEdit('${f.id}')">Edit</button>
       <button class="fbtn sm dngr" onclick="fleetRemove('${f.id}')">Remove</button>
     </td></tr>`).join("");
-  const head=`<tr><th>Registration</th><th>Trailer 1</th><th>Trailer 2</th>${inner?"":"<th>Transporter</th>"}<th>Driver</th><th>Tare</th><th></th></tr>`;
+  const head=`<tr><th>Registration</th><th>Trailer 1</th><th>Trailer 2</th>${inner?"":"<th>Transporter</th>"}<th>Driver</th><th>ID Nr</th><th>Tare</th><th></th></tr>`;
   const tbl=`<div style="overflow-x:auto${inner?";margin-top:10px":""}"><table class="f-tbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
   return inner?tbl:`<div class="card" style="padding:6px">${tbl}</div>`;
 }
 
 // ── save / edit / remove ─────────────────────────────────────
 function fleetClearForm(){
-  ["fReg","fTrl1","fTrl2","fDriver","fTransporter","fTare"].forEach(id=>$(id).value="");
+  ["fReg","fTrl1","fTrl2","fDriver","fIdNr","fTransporter","fTare"].forEach(id=>$(id).value="");
   FLEET_EDIT=null; $("fSaveBtn").textContent="Add truck"; $("fEditNote").textContent="";
 }
 function fleetEdit(id){
   const f=FLEET.find(x=>x.id===id); if(!f) return;
   FLEET_EDIT=id;
   $("fReg").value=f.reg||""; $("fTrl1").value=f.trailer1||""; $("fTrl2").value=f.trailer2||"";
-  $("fDriver").value=f.driver||""; $("fTransporter").value=f.transporter||"";
+  $("fDriver").value=f.driver||""; $("fIdNr").value=f.id_nr||""; $("fTransporter").value=f.transporter||"";
   $("fTare").value=f.tare||"";
   $("fSaveBtn").textContent="Save changes";
   $("fEditNote").textContent="Editing "+f.reg;
@@ -1007,7 +1019,7 @@ async function fleetSave(){
   const row={
     site:fleetSite(), reg,
     trailer1:fNorm($("fTrl1").value), trailer2:fNorm($("fTrl2").value),
-    driver:fClean($("fDriver").value), transporter:fClean($("fTransporter").value),
+    driver:fClean($("fDriver").value), id_nr:fIdNr($("fIdNr").value)||null, transporter:fClean($("fTransporter").value),
     tare:(isFinite(tare)&&tare>0)?tare:null, active:true, deleted:false
   };
   $("fSaveBtn").disabled=true;
@@ -1054,7 +1066,7 @@ function esc(v){ return String(v==null?"":v)
 // Same columns and the same header matching as the weighbridge app, so one
 // sheet works in both places. XLSX is written with STORED zip entries — no
 // library, no compression needed.
-const F_COLS=["Registration","Trailer 1","Trailer 2","Driver","Transporter","Tare (kg)"];
+const F_COLS=["Registration","Trailer 1","Trailer 2","Driver","Transporter","Tare (kg)","ID Nr"];
 const F_NOTE=[["How to use this sheet"],[""],
   ["1.","One truck per line on the \"Fleet\" sheet."],
   ["2.","Only Registration is compulsory. A blank cell never wipes a detail"],
@@ -1066,7 +1078,9 @@ const F_NOTE=[["How to use this sheet"],[""],
   ["Trailer 2","Second trailer of a superlink. Blank otherwise."],
   ["Driver","Usual driver — a default the clerk can change on the day."],
   ["Transporter","Transport company that runs the truck."],
-  ["Tare (kg)","Empty mass in kilograms, digits only. Optional."],[""],
+  ["Tare (kg)","Empty mass in kilograms, digits only. Optional."],
+  ["ID Nr","The driver's ID number (or passport number). Optional. Format the column as Text in Excel"],
+  ["","so an ID that starts with 0 keeps its zero."],[""],
   ["The column ORDER may change and extra columns are ignored — the headings are what matter."]];
 
 function _crc32(u8){ let t=_crc32.t;
@@ -1130,16 +1144,16 @@ function _dl(blob,name){ const a=document.createElement("a");
 
 function fleetTemplate(){
   const rows=[F_COLS,
-    ["# ABC 123 GP","TRL 456 GP","TRL 789 GP","John Dlamini","ABC Transport",14300],
-    ["# DEF 456 MP","TRL 111 MP","","Sipho Nkosi","Commodities Variation",13800]];
-  _dl(buildXLSX([{name:"Fleet",rows,opts:{head:true,widths:[18,16,16,22,26,12]}},
+    ["# ABC 123 GP","TRL 456 GP","TRL 789 GP","John Dlamini","ABC Transport",14300,"8001015009087"],
+    ["# DEF 456 MP","TRL 111 MP","","Sipho Nkosi","Commodities Variation",13800,""]];
+  _dl(buildXLSX([{name:"Fleet",rows,opts:{head:true,widths:[18,16,16,22,26,12,17]}},
                  {name:"Instructions",rows:F_NOTE,opts:{widths:[16,80]}}]),
       "Fleet-Import-Template.xlsx");
 }
 function fleetExport(){
   const rows=[F_COLS].concat(FLEET.map(f=>[f.reg||"",f.trailer1||"",f.trailer2||"",
-    f.driver||"",f.transporter||"",f.tare?Number(f.tare):""]));
-  _dl(buildXLSX([{name:"Fleet",rows,opts:{head:true,widths:[18,16,16,22,26,12]}}]),
+    f.driver||"",f.transporter||"",f.tare?Number(f.tare):"",String(f.id_nr||"")]));
+  _dl(buildXLSX([{name:"Fleet",rows,opts:{head:true,widths:[18,16,16,22,26,12,17]}}]),
       "Fleet-"+fleetSite()+"-"+new Date().toISOString().slice(0,10)+".xlsx");
 }
 
@@ -1215,9 +1229,11 @@ function _fCols(hdr){
   const m={};
   m.trailer2=find(/trailer\s*(2|b|two)/);
   m.trailer1=find(/trailer|^trl/, m.trailer2>=0?[m.trailer2]:null);
-  m.driver=find(/driver/); m.transporter=find(/transport|carrier|hauli?er/);
+  // ID first, so "Driver ID" is the ID column and not the driver's name ("Fleet ID", "Truck ID" are not a driver's ID)
+  m.idNr=find(/^(?!.*(fleet|truck|vehicle|horse|trailer|reg)).*((^|[^a-z])(id|identity)([^a-z]|$)|^id(no|nr|num)|i\.d\.|passport)/);
+  m.driver=find(/driver/, m.idNr>=0?[m.idNr]:null); m.transporter=find(/transport|carrier|hauli?er/);
   m.tare=find(/tare|empty\s*(weight|mass)/);
-  const used=[m.trailer1,m.trailer2,m.driver,m.transporter,m.tare].filter(i=>i>=0);
+  const used=[m.trailer1,m.trailer2,m.driver,m.transporter,m.tare,m.idNr].filter(i=>i>=0);
   m.reg=find(/^reg|registration|horse|truck|vehicle|plate|fleet/,used);
   return m;
 }
@@ -1233,7 +1249,7 @@ async function fleetImport(input){
     let map=_fCols(rows[0]), start=1;
     const hits=Object.keys(map).filter(k=>map[k]>=0).length;
     const regIsHdr=map.reg>=0 && F_HDRWORD.test(String(rows[0][map.reg]||"").trim());
-    if(!(hits>=2||regIsHdr)){ map={reg:0,trailer1:1,trailer2:2,driver:3,transporter:4,tare:5}; start=0; }
+    if(!(hits>=2||regIsHdr)){ map={reg:0,trailer1:1,trailer2:2,driver:3,transporter:4,tare:5,idNr:6}; start=0; }
     if(map.reg<0) map.reg=0;
     const parsed=[], seen={};
     for(let i=start;i<rows.length;i++){
@@ -1244,7 +1260,7 @@ async function fleetImport(input){
       const tare=parseFloat(cell("tare").replace(/[^\d.]/g,""));
       parsed.push({site:fleetSite(),reg,trailer1:fNorm(cell("trailer1")),trailer2:fNorm(cell("trailer2")),
         driver:cell("driver"),transporter:cell("transporter"),
-        tare:(isFinite(tare)&&tare>0)?tare:null,active:true,deleted:false});
+        tare:(isFinite(tare)&&tare>0)?tare:null,id_nr:fIdNr(cell("idNr"))||null,active:true,deleted:false});
     }
     if(!parsed.length){ alert("No vehicle registrations found in that file."); input.value=""; return; }
     FLEET_PENDING=parsed;
@@ -1277,18 +1293,31 @@ function fleetImportPreview(fname){
     </div>`;
 }
 function fleetPreviewTable(list,have){
-  return `<table class="f-tbl"><thead><tr><th>Registration</th><th>Driver</th><th>Transporter</th><th>Tare</th><th></th></tr></thead>
+  return `<table class="f-tbl"><thead><tr><th>Registration</th><th>Driver</th><th>ID Nr</th><th>Transporter</th><th>Tare</th><th></th></tr></thead>
     <tbody>${list.map(r=>{
       const ex=FLEET.find(f=>fNorm(f.reg)===r.reg);
       const moved = ex && r.transporter && ex.transporter && r.transporter!==ex.transporter;
-      return `<tr><td class="f-reg">${esc(r.reg)}</td><td>${esc(r.driver||"—")}</td>
+      return `<tr><td class="f-reg">${esc(r.reg)}</td><td>${esc(r.driver||"—")}</td><td style="font-family:monospace">${esc(r.id_nr||"—")}</td>
         <td>${moved?`<span style="color:#f0c674">${esc(ex.transporter)} → ${esc(r.transporter)}</span>`:esc(r.transporter||"—")}</td>
         <td>${r.tare?Number(r.tare).toLocaleString():"—"}</td>
         <td style="color:${have.has(r.reg)?"#f0c674":"#7ee2a8"};font-weight:700">${have.has(r.reg)?"UPDATE":"NEW"}</td></tr>`;
     }).join("")}</tbody></table>`;
 }
+/* A blank cell on the sheet must leave the detail on record alone - an upsert writes every column it
+   is given, so blanks are filled from the row already in the cloud first. A new driver that comes
+   without an ID clears the old ID: it was the previous driver's. */
+function fleetMergeBlanks(list){
+  return list.map(r=>{
+    const ex=FLEET.find(f=>fNorm(f.reg)===r.reg); if(!ex) return r;
+    const o=Object.assign({},r);
+    ["trailer1","trailer2","driver","transporter","tare","id_nr"].forEach(k=>{
+      if(o[k]===""||o[k]==null) o[k]=(ex[k]===undefined?null:ex[k]); });
+    if(!r.id_nr && r.driver && fClean(r.driver)!==fClean(ex.driver)) o.id_nr=null;
+    return o;
+  });
+}
 async function fleetImportCommit(){
-  const list=FLEET_PENDING||[]; if(!list.length) return;
+  const list=fleetMergeBlanks(FLEET_PENDING||[]); if(!list.length) return;
   const btn=$("fImpBtn"); if(btn){ btn.disabled=true; btn.textContent="Importing…"; }
   try{
     // in batches, so one long list does not become one enormous request
